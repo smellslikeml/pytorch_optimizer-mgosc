@@ -1,0 +1,97 @@
+question:
+  kind: capability
+  ask: "validate SAGE mechanical checks on the zoo branch: load via load_optimizer('SAGE'), appear in get_supported_optimizers(), cut a seeded convex quadratic's loss by >= 50% in 100 CPU steps, survive a state_dict round-trip, and keep params finite"
+benchmarks:
+  - name: sage-mechanical-checks
+    suite: "notebook:eval/eval_sage_mechanical.ipynb"
+    scorer: loss_reduction_ratio
+    baseline: none
+    metrics:
+      - name: loss_reduction_ratio
+        direction: max
+        threshold: 0.5
+        role: target
+        bar: goal
+        reads_as: "fraction of the initial convex-quadratic loss removed in 100 seeded CPU steps; 0.5 is the user's bar"
+      - name: optimizer_loads
+        direction: max
+        threshold: 1
+        role: guardrail
+        bar: sanity
+        reads_as: "1 if load_optimizer('SAGE') constructed an optimizer on a 2-layer MLP, else 0"
+      - name: supported_contains_sage
+        direction: max
+        threshold: 1
+        role: guardrail
+        bar: sanity
+        reads_as: "1 if get_supported_optimizers() lists SAGE, else 0"
+      - name: state_roundtrip_ok
+        direction: max
+        threshold: 1
+        role: guardrail
+        bar: goal
+        reads_as: "1 if a state_dict save, load into a fresh optimizer, and one more step run without error"
+      - name: params_finite
+        direction: max
+        threshold: 1
+        role: guardrail
+        bar: sanity
+        reads_as: "1 if every parameter tensor is finite after training plus the round-trip step"
+      - name: loss_decreased
+        direction: max
+        threshold: 1
+        role: guardrail
+        bar: sanity
+        reads_as: "1 if the final loss is strictly below the initial loss"
+      - name: state_bytes_per_param
+        direction: min
+        threshold: 6.0
+        role: diagnostic
+        reads_as: "fp32 state bytes per weight param (exp_avg 4 + column s_range 4/h); below 6 confirms the memory-efficiency geometry, AdamW is 8"
+    policy:
+      guardrail_veto: true
+    compute:
+      tier: cpu
+      # 100 steps x tiny quadratic: seconds; one arm, no GPU
+    held_constant:
+      - "torch.manual_seed(0) for init and data per user_guidance"
+      - "recipe lr=5e-1, weight_decay=1e-3 from tests/recipes.py 'sage' row (default lr=1e-3 cannot reach the 0.5 bar in 100 steps)"
+      - "same convex quadratic objective and 2-layer MLP on the single arm"
+      - "baseline behavior: when SAGE is absent from the public registry (pre-change code), the script prints zeroed metrics and exits cleanly instead of crashing"
+    avoid:
+      - "wall-clock timing on shared CPU; only deterministic loss/state/finiteness quantities are printed"
+      - "paper-scale LLM pretraining metrics (perplexity, GPU memory, throughput) which this CPU harness cannot observe"
+      - "no sentinel numbers for a baseline arm — baseline: none, no base-branch run; the registry check only degrades metrics on pre-change code"
+    report:
+      headline: "SAGE mechanically loads, appears in the registry, cuts the seeded quadratic loss by well over half in 100 steps, and survives the state round-trip"
+      findings:
+        - "loss_reduction_ratio={loss_reduction_ratio} of the initial loss removed in 100 steps at recipe lr=5e-1"
+        - "optimizer_loads={optimizer_loads}, supported_contains_sage={supported_contains_sage} confirm all four template call sites resolve through the public loader"
+        - "state_roundtrip_ok={state_roundtrip_ok} — save, load, and one more step all executed"
+        - "params_finite={params_finite} and loss_decreased={loss_decreased} — no NaN/Inf anywhere"
+        - "state_bytes_per_param={state_bytes_per_param} matches the exp_avg + per-column s_range geometry (AdamW would be 8)"
+      establishes:
+        - "SAGE is registered and constructible via the public load_optimizer entry point, per {optimizer_loads} and {supported_contains_sage}"
+        - "the optimizer's update rule moves a deterministic convex problem decisively downhill, per {loss_reduction_ratio} ≥ 0.5"
+        - "optimizer state is serializable and reloadable mid-training, per {state_roundtrip_ok}"
+      does_not_establish:
+        - "convergence quality vs other optimizers at matched memory or step budget on any real task"
+        - "LLM-pretraining perplexity or GPU memory savings at scale, the paper's actual evaluation"
+        - "throughput or wall-clock advantage over AdamW"
+      not_measured:
+        - "perplexity on a fixed token budget"
+        - "training throughput per step"
+        - "memory footprint in a real training run (only the geometric bytes/param diagnostic is measured)"
+      caveat: "arXiv 2604.07663 evaluates SAGE on LLM pretraining at scale; this is the user-guided mechanical smoke protocol (CPU convex quadratic, 100 steps), which validates the code path, not the paper's claims"
+      next: "run a matched-memory, matched-step comparison against AdamW on a real training workload to test the paper's memory-vs-quality claim"
+    provenance:
+      loss_reduction_ratio: "user_guidance"
+      optimizer_loads: "user_guidance"
+      supported_contains_sage: "user_guidance"
+      state_roundtrip_ok: "user_guidance"
+      params_finite: "user_guidance"
+      loss_decreased: "user_guidance"
+      state_bytes_per_param: "inferred"
+      held_constant: "repo_tests:tests/recipes.py"
+      suite: "synthesized"
+      lr_pinned_to_recipe: "repo_tests:tests/recipes.py ('sage' row) plus arithmetic: default lr=1e-3 gives only 0.1 displacement over 100 steps, below the 0.5 bar"
