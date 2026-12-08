@@ -106,7 +106,7 @@ class TestMuon:
         run_distributed(_check_sharded_muon, tmp_path / 'store')
         assert torch.get_num_threads() == num_threads
 
-    @pytest.mark.parametrize('optimizer_name', ['Muon', 'MuonClip', 'AdaMuon', 'AdaGO', 'NorMuon'])
+    @pytest.mark.parametrize('optimizer_name', ['Muon', 'MuonClip', 'AdaMuon', 'AdaGO', 'NorMuon', 'ROOT'])
     def test_muon_high_dimensions(self, optimizer_name):
         matrices = [make_parameter(shape, grad=1.0) for shape in ((1, 1, 1), (1, 1, 2, 2), (4, 1))]
         params = [
@@ -127,25 +127,174 @@ class TestMuon:
             for param in matrices:
                 torch.testing.assert_close(param.square().mean().sqrt(), expected_rms, rtol=1e-2, atol=1e-5)
 
-    @pytest.mark.parametrize('optimizer_name', ['Muon', 'MuonClip', 'AdaMuon', 'AdaGO', 'NorMuon'])
+    @pytest.mark.parametrize('optimizer_name', ['Muon', 'MuonClip', 'AdaMuon', 'AdaGO', 'NorMuon', 'ROOT'])
     def test_muon_use_muon_param(self, optimizer_name):
         with pytest.raises(ValueError):
             load_optimizer(optimizer_name)([{'params': [make_parameter()]}])
 
-    @pytest.mark.parametrize('optimizer_name', ['Muon', 'MuonClip', 'AdaMuon', 'AdaGO', 'NorMuon'])
+    @pytest.mark.parametrize('optimizer_name', ['Muon', 'MuonClip', 'AdaMuon', 'AdaGO', 'NorMuon', 'ROOT'])
     def test_muon_invalid_ns_coeffs(self, optimizer_name):
         with pytest.raises(ValueError):
             load_optimizer(optimizer_name)(
                 [{'params': [make_parameter((2, 2))], 'use_muon': True}], ns_coeffs='invalid'
             )
 
-    @pytest.mark.parametrize('optimizer_name', ['Muon', 'MuonClip'])
+    @pytest.mark.parametrize('optimizer_name', ['Muon', 'MuonClip', 'ROOT'])
     @pytest.mark.parametrize('group_option', [False, True])
     def test_invalid_ns_method(self, optimizer_name, group_option):
         options = {'ns_method': 'invalid'}
         group = {'params': [make_parameter()], 'use_muon': True, **(options if group_option else {})}
         with pytest.raises(ValueError, match='ns_method'):
             load_optimizer(optimizer_name)([group], **({} if group_option else options))
+
+
+class TestROOT:
+    @staticmethod
+    def make_outlier_gradient(seed: int = 42) -> torch.Tensor:
+        torch.manual_seed(seed)
+
+        grad = torch.randn(8, 8) * 0.1
+        grad[0, 0] = 100.0
+        grad[3, 5] = -80.0
+        grad[6, 2] = 60.0
+        return grad
+
+    @pytest.mark.parametrize('quantile', [0.0, 1.0, 1.5, -0.1])
+    def test_invalid_quantile(self, quantile):
+        with pytest.raises(ValueError):
+            load_optimizer('root')(
+                [{'params': [make_parameter((2, 2))], 'use_muon': True}], quantile=quantile
+            )
+
+    @pytest.mark.parametrize('foreach', [False, True])
+    def test_soft_threshold_suppresses_outliers(self, foreach):
+        param = make_parameter((8, 8))
+        grad = self.make_outlier_gradient()
+        param.grad = grad.clone()
+
+        optimizer = build_optimizer(
+            'root', [{'params': [param], 'use_muon': True}], lr=1e-2, momentum=0.0, nesterov=False, foreach=foreach
+        )
+        optimizer.step()
+
+        threshold = torch.quantile(grad.abs(), 0.9) + 1e-9
+        thresholded = grad.sign() * torch.relu(grad.abs() - threshold)
+        expected = zero_power_via_newton_schulz_5(thresholded, num_steps=5).float()
+
+        lr = get_adjusted_lr(1e-2, param.size(), use_adjusted_lr=False)
+
+        torch.testing.assert_close(param.detach(), -lr * expected, rtol=1e-5, atol=1e-6)
+
+        assert (thresholded == 0).float().mean() > 0.8
+        assert thresholded.abs().max() < grad.abs().max()
+        assert torch.allclose(thresholded[0, 0], 100.0 - threshold)
+
+    @pytest.mark.parametrize('foreach', [False, True])
+    @pytest.mark.parametrize('nesterov', [False, True])
+    def test_plain_momentum_matches_reference_and_paths_agree(self, foreach, nesterov):
+        # regression: the foreach path must use the momentum buffer (not the raw gradient)
+        # when nesterov is off, and must agree with the per-parameter path in all modes.
+        grad = self.make_outlier_gradient(seed=2026)
+
+        params = {}
+        for path in ('reference', 'foreach', 'per_param'):
+            torch.manual_seed(7)
+            param = make_parameter((8, 8))
+            param.grad = grad.clone()
+            optimizer = build_optimizer(
+                'root',
+                [{'params': [param], 'use_muon': True}],
+                lr=1e-2,
+                momentum=0.9,
+                nesterov=nesterov,
+                foreach=(None if path == 'reference' else path in ('foreach',)),
+            )
+            for _ in range(3):
+                param.grad = grad.clone()
+                optimizer.step()
+            params[path] = param.detach().clone()
+
+        # independent reference: momentum buffer, optional nesterov, soft-threshold, NS5
+        torch.manual_seed(7)
+        weight = torch.zeros(8, 8)
+        buf = torch.zeros(8, 8)
+        for _ in range(3):
+            buf.lerp_(grad, weight=0.1)
+            update = grad.lerp(buf, weight=0.9) if nesterov else buf.clone()
+            threshold = torch.quantile(update.abs().float(), 0.9) + 1e-9
+            update = update.sign() * torch.relu(update.abs() - threshold)
+            update = zero_power_via_newton_schulz_5(update, num_steps=5)
+            weight = weight - get_adjusted_lr(1e-2, weight.size()) * update
+
+        # bf16 Newton-Schulz plus the quantile threshold makes a few near-threshold elements
+        # flip between steps, so the independent reference gets a loose tolerance; the two
+        # real execution paths must agree exactly.
+        torch.testing.assert_close(params['reference'], weight, rtol=5e-2, atol=5e-3)
+        torch.testing.assert_close(params['foreach'], params['per_param'], rtol=0.0, atol=0.0)
+
+    def test_bounded_spectral_norm(self):
+        param = make_parameter((8, 8))
+        param.grad = self.make_outlier_gradient(seed=7)
+
+        lr = 1e-2
+        build_optimizer('root', [{'params': [param], 'use_muon': True}], lr=lr).step()
+
+        update = param.detach().div(-get_adjusted_lr(lr, param.size()))
+        singular_values = torch.linalg.svdvals(update.float())
+
+        assert singular_values.max() < 1.5
+        assert singular_values.max() > 0.1
+
+    def test_root_differs_from_muon(self):
+        grad = self.make_outlier_gradient(seed=1234)
+
+        updates = []
+        for optimizer_name in ('muon', 'root'):
+            param = make_parameter((8, 8))
+            param.grad = grad.clone()
+
+            build_optimizer(
+                optimizer_name, [{'params': [param], 'use_muon': True}], lr=1e-2, momentum=0.0, nesterov=False
+            ).step()
+            updates.append(param.detach().clone())
+
+        relative_difference = (updates[0] - updates[1]).norm() / updates[0].norm()
+
+        assert relative_difference > 0.1
+
+    def test_adamw_fallback(self):
+        matrix = make_parameter((4, 4))
+        vector = make_parameter((4,))
+
+        optimizer = build_optimizer(
+            'root',
+            [
+                {'params': [matrix], 'use_muon': True},
+                {'params': [vector], 'use_muon': False},
+            ],
+            lr=1e-1,
+            adamw_lr=1e-1,
+        )
+        assert str(optimizer) == 'ROOT'
+
+        matrix.grad = torch.randn(4, 4)
+        vector.grad = torch.randn(4)
+
+        optimizer.step()
+
+        assert 'momentum_buffer' in optimizer.state[matrix]
+        assert 'exp_avg' in optimizer.state[vector]
+        assert not torch.allclose(vector.detach(), torch.ones(4))
+
+    def test_cautious_update(self):
+        param = make_parameter((8, 8))
+        param.grad = self.make_outlier_gradient(seed=99)
+
+        optimizer = build_optimizer('root', [{'params': [param], 'use_muon': True}], lr=1e-2, cautious=True)
+        optimizer.step()
+
+        assert torch.isfinite(param.detach()).all()
+        assert not torch.allclose(param.detach(), torch.ones(8, 8))
 
 
 class TestMuonClip:

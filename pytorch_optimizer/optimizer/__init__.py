@@ -78,6 +78,7 @@ from pytorch_optimizer.optimizer.magma import Magma
 from pytorch_optimizer.optimizer.mars import MARS
 from pytorch_optimizer.optimizer.msvag import MSVAG
 from pytorch_optimizer.optimizer.muon import (
+    ROOT,
     AdaGO,
     AdaMuon,
     DistributedMuon,
@@ -150,6 +151,7 @@ __all__ = [
     'PNM',
     'QHM',
     'RACS',
+    'ROOT',
     'ROSE',
     'SAM',
     'SCION',
@@ -391,6 +393,7 @@ OPTIMIZER_LIST: list[OptimizerType] = [
     Ranger,
     Ranger21,
     ROSE,
+    ROOT,
     SCION,
     SCIONLight,
     SGDP,
@@ -620,7 +623,7 @@ def create_optimizer(
         optimizer = optimizer_class(parameters, max_lr=lr, **kwargs)
     elif optimizer_name in ('lomo', 'adalomo', 'adammini'):
         optimizer = optimizer_class(model, lr=lr, **kwargs)
-    elif optimizer_name in ('muon', 'muonclip', 'adamuon', 'adago', 'normuon'):
+    elif optimizer_name in ('muon', 'muonclip', 'adamuon', 'adago', 'normuon', 'root'):
         warn(f'highly recommend you to manually create the {optimizer_name} manually.', UserWarning, stacklevel=1)
 
         optimizer = prepare_muon_parameters(model, optimizer_name, lr=lr, **kwargs)

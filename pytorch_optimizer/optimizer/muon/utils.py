@@ -9,6 +9,7 @@ from pytorch_optimizer.optimizer.muon.adamuon import AdaMuon
 from pytorch_optimizer.optimizer.muon.muon import Muon
 from pytorch_optimizer.optimizer.muon.muon_clip import MuonClip
 from pytorch_optimizer.optimizer.muon.normuon import NorMuon
+from pytorch_optimizer.optimizer.muon.root import ROOT
 
 if TYPE_CHECKING:
     from pytorch_optimizer.base.type import ParamsT
@@ -79,5 +80,7 @@ def prepare_muon_parameters(
         return AdaGO(param_groups, **kwargs)
     if optimizer_name == 'normuon':
         return NorMuon(param_groups, **kwargs)
+    if optimizer_name == 'root':
+        return ROOT(param_groups, **kwargs)
 
     return Muon(param_groups, **kwargs)
