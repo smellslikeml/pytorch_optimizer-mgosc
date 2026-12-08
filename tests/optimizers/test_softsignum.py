@@ -275,11 +275,13 @@ def test_holds_final_temperature_past_schedule_window():
         optimizer.step()
 
     final = optimizer.param_groups[0]['schedule'][-1].clone()
+    torch.manual_seed(99)
     param.grad = torch.randn(8)
+    grad = param.grad.clone()
     before = param.detach().clone()
     optimizer.step()  # first step past the window: must not raise
 
-    torch.testing.assert_close(param.detach(), before - torch.tanh(final * param.grad), rtol=0.0, atol=1e-7)
+    torch.testing.assert_close(param.detach(), before - 1e-1 * torch.tanh(final * grad), rtol=0.0, atol=1e-7)
 
 
 def test_registration():
