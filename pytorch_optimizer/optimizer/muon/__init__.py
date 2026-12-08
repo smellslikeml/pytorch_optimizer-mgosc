@@ -5,9 +5,11 @@ from pytorch_optimizer.optimizer.muon.distributed_muon import DistributedMuon
 from pytorch_optimizer.optimizer.muon.muon import Muon
 from pytorch_optimizer.optimizer.muon.muon_clip import MuonClip
 from pytorch_optimizer.optimizer.muon.normuon import NorMuon
+from pytorch_optimizer.optimizer.muon.root import ROOT
 from pytorch_optimizer.optimizer.muon.utils import prepare_muon_parameters
 
 __all__ = [
+    'ROOT',
     'AdaGO',
     'AdaMuon',
     'DistributedMuon',
