@@ -117,6 +117,7 @@ from pytorch_optimizer.optimizer.shampoo import KLSOAP, KLShampoo, ScalableShamp
 from pytorch_optimizer.optimizer.sm3 import SM3
 from pytorch_optimizer.optimizer.snsm import AdamWSN
 from pytorch_optimizer.optimizer.soap import SOAP
+from pytorch_optimizer.optimizer.softsignum import SoftSignum
 from pytorch_optimizer.optimizer.sophia import SophiaH
 from pytorch_optimizer.optimizer.spam import SPAM, StableSPAM
 from pytorch_optimizer.optimizer.splus import SPlus
@@ -266,6 +267,7 @@ __all__ = [
     'Shampoo',
     'SignSGD',
     'SimplifiedAdEMAMix',
+    'SoftSignum',
     'SophiaH',
     'SpectralSphere',
     'StableAdamW',
@@ -411,6 +413,7 @@ OPTIMIZER_LIST: list[OptimizerType] = [
     SignSGD,
     SimplifiedAdEMAMix,
     SophiaH,
+    SoftSignum,
     StableAdamW,
     StableSPAM,
     TAM,
