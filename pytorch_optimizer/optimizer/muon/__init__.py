@@ -9,6 +9,7 @@ from pytorch_optimizer.optimizer.muon.rode import RODE
 from pytorch_optimizer.optimizer.muon.utils import prepare_muon_parameters
 
 __all__ = [
+    'RODE',
     'AdaGO',
     'AdaMuon',
     'DistributedMuon',
@@ -16,7 +17,6 @@ __all__ = [
     'MuonBase',
     'MuonClip',
     'NorMuon',
-    'RODE',
     'get_adjusted_lr',
     'prepare_muon_parameters',
 ]

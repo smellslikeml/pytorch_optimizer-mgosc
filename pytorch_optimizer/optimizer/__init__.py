@@ -78,13 +78,13 @@ from pytorch_optimizer.optimizer.magma import Magma
 from pytorch_optimizer.optimizer.mars import MARS
 from pytorch_optimizer.optimizer.msvag import MSVAG
 from pytorch_optimizer.optimizer.muon import (
+    RODE,
     AdaGO,
     AdaMuon,
     DistributedMuon,
     Muon,
     MuonClip,
     NorMuon,
-    RODE,
     prepare_muon_parameters,
 )
 from pytorch_optimizer.optimizer.nero import Nero
