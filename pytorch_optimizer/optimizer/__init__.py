@@ -42,6 +42,7 @@ from pytorch_optimizer.optimizer.alig import AliG
 from pytorch_optimizer.optimizer.amos import Amos
 from pytorch_optimizer.optimizer.ano import Ano
 from pytorch_optimizer.optimizer.apollo import APOLLO, ApolloDQN
+from pytorch_optimizer.optimizer.ares import Ares
 from pytorch_optimizer.optimizer.avagrad import AvaGrad
 from pytorch_optimizer.optimizer.bcos import BCOS
 from pytorch_optimizer.optimizer.came import CAME
@@ -204,6 +205,7 @@ __all__ = [
     'Amos',
     'Ano',
     'ApolloDQN',
+    'Ares',
     'AvaGrad',
     'Conda',
     'DAdaptAdaGrad',
@@ -299,6 +301,7 @@ OPTIMIZER_LIST: list[OptimizerType] = [
     A2Grad,
     ADOPT,
     APOLLO,
+    Ares,
     ASGD,
     AccSGD,
     AdEMAMix,
@@ -696,19 +699,11 @@ def get_optimizer_parameters(
 
     groups = [
         {
-            'params': [
-                p
-                for n, p in model_or_parameter
-                if p.requires_grad and id(p) not in banned_parameter_ids
-            ],
+            'params': [p for n, p in model_or_parameter if p.requires_grad and id(p) not in banned_parameter_ids],
             'weight_decay': weight_decay,
         },
         {
-            'params': [
-                p
-                for n, p in model_or_parameter
-                if p.requires_grad and id(p) in banned_parameter_ids
-            ],
+            'params': [p for n, p in model_or_parameter if p.requires_grad and id(p) in banned_parameter_ids],
             'weight_decay': 0.0,
         },
     ]

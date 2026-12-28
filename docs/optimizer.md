@@ -160,6 +160,10 @@
     :docstring:
     :members:
 
+::: pytorch_optimizer.Ares
+    :docstring:
+    :members:
+
 ::: pytorch_optimizer.ASGD
     :docstring:
     :members:
