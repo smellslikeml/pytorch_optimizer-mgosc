@@ -176,13 +176,12 @@ class Ares(BaseOptimizer):
                     rank_ema_coef: float = group['rank_ema_coef']
                     rank_bound: float = min(group['init_rank'], s.numel())
 
-                    # the first step has no EMA prior, so the smoothed rank is the raw estimate
+                    # EMA smoothing with bias correction; the prior is the tracked rank,
+                    # initialized to init_rank — matching the reference implementation exactly
+                    # (at step 1 with c > 0 this yields a full-rank first update, as in Ares.py)
                     smoothed_rank = (
-                        r_hat
-                        if step == 1
-                        else (rank_ema_coef * state['rank'] + (1.0 - rank_ema_coef) * r_hat)
-                        / (1.0 - rank_ema_coef**step)
-                    )
+                        rank_ema_coef * state['rank'] + (1.0 - rank_ema_coef) * r_hat
+                    ) / (1.0 - rank_ema_coef**step)
 
                     rank: int = int(smoothed_rank.clamp(1.0, rank_bound))
                     state['rank'] = rank

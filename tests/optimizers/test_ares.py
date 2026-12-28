@@ -59,8 +59,10 @@ def reference_ares_step(params, state, group, generator=None):
 
             c = group['rank_ema_coef']
             rank_bound = min(group['init_rank'], s.numel())
-            # the first step has no EMA prior, so the smoothed rank is the raw estimate
-            r_smoothed = r_hat if step == 1 else (c * st['rank'] + (1.0 - c) * r_hat) / (1.0 - c**step)
+            # EMA smoothing with bias correction, uniform across steps (matches Ares.py);
+            # the prior is the tracked rank initialized to init_rank, so a c > 0 first step
+            # yields the full budget after clamping — exactly as the reference behaves
+            r_smoothed = (c * st['rank'] + (1.0 - c) * r_hat) / (1.0 - c**step)
             rank = int(torch.clamp(r_smoothed, 1.0, rank_bound))
             st['rank'] = rank
 
@@ -219,8 +221,10 @@ def test_rank_ema_bias_correction():
     probabilities = energy / energy.sum()
     r_hat = (-torch.sum(probabilities * torch.log(probabilities + 1e-12))).exp().clamp(1.0, 32.0)
 
-    # at step 1 the `1 - c ** step` correction cancels the EMA prior, so the smoothed rank equals the raw rank
-    assert optimizer.state[param]['rank'] == int(r_hat)
+    # reference semantics: the EMA prior is the tracked rank (init_rank), and the step-1
+    # bias correction divides by (1 - c), so with c = 0.9 the first step selects the full
+    # rank budget after clamping (Ares.py applies this formula uniformly from step 1)
+    assert optimizer.state[param]['rank'] == min(32, grad.shape[0])
 
 
 def test_1d_parameters_match_adamw():
