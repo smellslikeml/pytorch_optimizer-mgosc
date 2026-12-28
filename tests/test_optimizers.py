@@ -1,3 +1,4 @@
+from copy import deepcopy
 from io import BytesIO
 
 import pytest
@@ -10,6 +11,7 @@ from tests.optimizer_cases import (
     COMPLEX_OPTIMIZERS,
     FOREACH_OPTIMIZERS,
     MODEL_OPTIMIZERS,
+    SAM_STYLE_OPTIMIZERS,
     SKIP_BF16_OPTIMIZERS,
     VALID_OPTIMIZER_NAMES,
 )
@@ -50,6 +52,7 @@ CHECKPOINT_OPTIONS = {
     },
     'lbfgs': {'max_iter': 3},
     'bsam': {'num_data': 100},
+    'ssam': {'base_optimizer': torch.optim.AdamW, 'update_freq': 1},
 }
 
 
@@ -64,6 +67,8 @@ class TestOptimizerTraining:
             x_data = x_data.to(dtype=dtype)
         else:
             model = model.to(dtype=dtype)
+            if optimizer_name in SAM_STYLE_OPTIMIZERS:
+                x_data = x_data.to(dtype=dtype)
 
         parameters = model if optimizer_name in MODEL_OPTIMIZERS else model.parameters()
         parameters, config = build_optimizer_parameters(parameters, optimizer_name, config)
@@ -78,6 +83,10 @@ class TestOptimizerTraining:
             return make_closure(loss) if optimizer_name == 'alig' or optimizer_name.startswith('emo') else None
 
         trainer = Trainer(model, loss_fn, optimizer, x_data, y_data)
+        if optimizer_name in SAM_STYLE_OPTIMIZERS:
+            trainer.run_with_closure(iterations=iterations, threshold=1.5)
+            return
+
         trainer.run(
             iterations=iterations,
             create_graph=should_use_create_graph(optimizer_name),
@@ -171,7 +180,7 @@ class TestOptimizerInterface:
             with torch.random.fork_rng(devices=[]):
                 torch.random.default_generator.manual_seed(42)
 
-                if optimizer_name == 'bsam':
+                if optimizer_name in SAM_STYLE_OPTIMIZERS:
                     closure()
 
                 if optimizer_name in ('lomo', 'adalomo'):
@@ -198,6 +207,37 @@ class TestOptimizerInterface:
 
             torch.testing.assert_close(restored_model.state_dict(), model.state_dict(), rtol=0.0, atol=0.0)
 
+    @pytest.mark.parametrize(
+        ('optimizer_name', 'dtype', 'options'),
+        [
+            ('kron', torch.bfloat16, {'balance_prob': 0.0}),
+            ('kron', torch.float32, {'balance_prob': 0.0, 'mu_dtype': torch.bfloat16}),
+            ('qhadam', torch.bfloat16, {}),
+        ],
+    )
+    def test_checkpoint_state_dtypes(self, optimizer_name, dtype, options):
+        def step(optimizer, seed):
+            with torch.random.fork_rng(devices=[]):
+                torch.random.default_generator.manual_seed(seed)
+                param = optimizer.param_groups[0]['params'][0]
+                param.grad = torch.randn_like(param)
+                optimizer.step()
+
+        # The second parameter has no gradient, so it has no saved state.
+        params = [make_parameter((3, 2), dtype=dtype, grad=None) for _ in range(2)]
+        optimizer = build_optimizer(optimizer_name, params, lr=0.1, **options)
+        for seed in range(4):
+            step(optimizer, seed)
+
+        restored_params = [param.detach().clone().requires_grad_() for param in params]
+        restored = build_optimizer(optimizer_name, restored_params, lr=0.1, **options)
+        restored.load_state_dict(deepcopy(optimizer.state_dict()))
+        for seed in range(4, 12):
+            step(optimizer, seed)
+            step(restored, seed)
+
+        torch.testing.assert_close(restored_params, params, rtol=0.0, atol=0.0)
+
     @pytest.mark.parametrize('optimizer_name', RECIPE_OPTIMIZER_NAMES)
     def test_closure(self, optimizer_name):
         if optimizer_name in MODEL_OPTIMIZERS:
@@ -211,6 +251,10 @@ class TestOptimizerInterface:
         optimizer.zero_grad()
         if optimizer_name == 'schedulefree':
             optimizer.train()
+
+        if optimizer_name in SAM_STYLE_OPTIMIZERS:
+            with pytest.raises(NoClosureError):
+                optimizer.step()
 
         if optimizer_name in ('ranger21', 'adai', 'adams'):
             with pytest.raises(ZeroParameterSizeError):

@@ -17,6 +17,7 @@ from tests.utils import Trainer, build_optimizer, build_optimizer_parameters, id
             ('adalite', {}),
             ('apollo', {}),
             ('kron', {'pre_conditioner_update_probability': 0.0, 'balance_prob': 0.0}),
+            ('prodigy', {'d0': 0.1}),
         )
         for foreach in ([False, True] if name in FOREACH_OPTIMIZERS else [False])
     ],
@@ -149,6 +150,12 @@ class TestMaximize:
         if optimizer_name == 'adagc':
             options['warmup_steps'] = 2
             iterations = 2
+
+        if optimizer_name in ('adan', 'dadaptadan'):
+            iterations = 2
+
+        if optimizer_name == 'dadaptadan':
+            options['d0'] = 1e-3
 
         if optimizer_name in FOREACH_OPTIMIZERS:
             options['foreach'] = foreach
